@@ -1,27 +1,30 @@
-import os, sqlite3, secrets
+import os, sqlite3, secrets, shutil
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
+DEFAULT_SECRET_KEY = 'flash-prod-2026-c9a7b8e1d2f3a4567890abcdef012345-secure-salt'
+is_vercel = bool(os.environ.get('VERCEL'))
 app.config.update(
-    SECRET_KEY=os.environ.get('SECRET_KEY', secrets.token_hex(32)),
+    SECRET_KEY=os.environ.get('SECRET_KEY', DEFAULT_SECRET_KEY),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
-    SESSION_COOKIE_SECURE=os.environ.get('HTTPS_ONLY') == '1',
+    SESSION_COOKIE_SECURE=is_vercel or os.environ.get('HTTPS_ONLY') == '1',
     MAX_CONTENT_LENGTH=1024*1024,
     TEMPLATES_AUTO_RELOAD=True,
     SEND_FILE_MAX_AGE_DEFAULT=0
 )
-default_db = '/tmp/flash.db' if os.environ.get('VERCEL') else os.path.join(os.path.dirname(__file__), 'flash.db')
+default_db = '/tmp/flash.db' if is_vercel else os.path.join(os.path.dirname(__file__), 'flash.db')
 DB = os.environ.get('FLASH_DB', default_db)
 CATEGORIES = ['Montagem de móveis','Elétrica','Encanamento','Limpeza','Pintura','Jardinagem','Informática','Reparos gerais']
 
-def conn():
-    db=sqlite3.connect(DB); db.row_factory=sqlite3.Row; db.execute('PRAGMA foreign_keys=ON'); return db
+_db_initialized = False
 
 def init_db():
-    with conn() as db:
+    with sqlite3.connect(DB) as db:
+        db.row_factory=sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
         db.executescript('''CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('cliente','profissional')), city TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, city TEXT NOT NULL, budget REAL NOT NULL CHECK(budget>0), status TEXT NOT NULL DEFAULT 'aberto' CHECK(status IN ('aberto','contratado','concluido')), hired_proposal_id INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS proposals (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES jobs(id), professional_id INTEGER NOT NULL REFERENCES users(id), amount REAL NOT NULL CHECK(amount>0), message TEXT NOT NULL, UNIQUE(job_id,professional_id));
@@ -30,6 +33,24 @@ def init_db():
         CREATE TABLE IF NOT EXISTS progress (job_id INTEGER PRIMARY KEY REFERENCES jobs(id), professional_done INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY, job_id INTEGER UNIQUE NOT NULL REFERENCES jobs(id), professional_id INTEGER NOT NULL REFERENCES users(id), rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5), comment TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS services_offered (id INTEGER PRIMARY KEY, professional_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, category TEXT NOT NULL, area_of_expertise TEXT NOT NULL, description TEXT NOT NULL, city TEXT NOT NULL, region TEXT NOT NULL, pricing_details TEXT NOT NULL, base_price REAL NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);''')
+
+def setup_db():
+    global _db_initialized
+    if _db_initialized and os.path.exists(DB):
+        return
+    if is_vercel:
+        repo_db = os.path.join(os.path.dirname(__file__), 'flash.db')
+        if not os.path.exists(DB) and os.path.exists(repo_db):
+            try:
+                shutil.copyfile(repo_db, DB)
+            except Exception:
+                pass
+    init_db()
+    _db_initialized = True
+
+def conn():
+    setup_db()
+    db=sqlite3.connect(DB); db.row_factory=sqlite3.Row; db.execute('PRAGMA foreign_keys=ON'); return db
 
 @app.after_request
 def security_headers(response):
@@ -55,8 +76,20 @@ def offline():
 
 @app.before_request
 def csrf_guard():
-    if 'csrf' not in session: session['csrf']=secrets.token_urlsafe(24)
-    if request.method=='POST' and not secrets.compare_digest(session['csrf'], request.form.get('csrf','')): abort(400)
+    if 'csrf' not in session:
+        session['csrf'] = secrets.token_urlsafe(24)
+    if request.method == 'POST':
+        sent_csrf = request.form.get('csrf', '')
+        session_csrf = session.get('csrf', '')
+        if not sent_csrf or not session_csrf or not secrets.compare_digest(session_csrf, sent_csrf):
+            session['csrf'] = secrets.token_urlsafe(24)
+            flash('Sua sessão expirou ou o token de segurança era inválido. Por favor, tente novamente.', 'error')
+            return redirect(request.referrer or request.url)
+
+@app.errorhandler(400)
+def handle_bad_request(e):
+    flash('A requisição não pôde ser processada. Por favor, tente novamente.', 'error')
+    return redirect(request.referrer or url_for('index'))
 
 @app.context_processor
 def globals_for_templates(): return dict(me=current_user(), categories=CATEGORIES, csrf=session.get('csrf'))

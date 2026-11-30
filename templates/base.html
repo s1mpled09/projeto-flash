@@ -1,23 +1,26 @@
 <!doctype html>
 <html lang="pt-BR">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f59e0b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  
+
   <link rel="manifest" href="{{ url_for('manifest') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/icon-192.png') }}">
-  
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+
   <title>{% block title %}Flash — Serviços sem complicação{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4.2">
   <script>
-    (function() {
+    (function () {
       try {
         var saved = localStorage.getItem('flash-theme');
         var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -26,11 +29,12 @@
         } else {
           document.documentElement.setAttribute('data-theme', 'light');
         }
-      } catch (e) {}
+      } catch (e) { }
     })();
   </script>
   {% block extra_head %}{% endblock %}
 </head>
+
 <body>
   <!-- Header / Barra de Navegação Superior -->
   <header class="top">
@@ -39,13 +43,15 @@
         <span class="brand-text">flash</span>
         <span class="brand-bolt" aria-hidden="true">
           <svg class="brand-bolt-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M13 2.5L3.5 13.5H11.5L10 21.5L20.5 9.5H12.5L13 2.5Z" fill="url(#brand-bolt-grad-nav)" stroke="#b45309" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M12.5 4.5L5.5 13.5H11.5L10.8 17.5L18 10H12.5L13 4.5Z" fill="#ffffff" fill-opacity="0.32"/>
+            <path d="M13 2.5L3.5 13.5H11.5L10 21.5L20.5 9.5H12.5L13 2.5Z" fill="url(#brand-bolt-grad-nav)"
+              stroke="#b45309" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M12.5 4.5L5.5 13.5H11.5L10.8 17.5L18 10H12.5L13 4.5Z" fill="#ffffff" fill-opacity="0.32" />
             <defs>
-              <linearGradient id="brand-bolt-grad-nav" x1="3.5" y1="2.5" x2="20.5" y2="21.5" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#FDE047"/>
-                <stop offset="60%" stop-color="#F59E0B"/>
-                <stop offset="100%" stop-color="#D97706"/>
+              <linearGradient id="brand-bolt-grad-nav" x1="3.5" y1="2.5" x2="20.5" y2="21.5"
+                gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FDE047" />
+                <stop offset="60%" stop-color="#F59E0B" />
+                <stop offset="100%" stop-color="#D97706" />
               </linearGradient>
             </defs>
           </svg>
@@ -54,14 +60,18 @@
 
       <div class="nav-actions-group">
         <!-- Botão de Acesso Rápido ao Modo Escuro / Claro -->
-        <button id="theme-toggle" class="theme-toggle-btn" type="button" aria-label="Alternar modo escuro" title="Alternar entre modo claro e modo escuro" aria-pressed="false">
+        <button id="theme-toggle" class="theme-toggle-btn" type="button" aria-label="Alternar modo escuro"
+          title="Alternar entre modo claro e modo escuro" aria-pressed="false">
           <span class="theme-toggle-track">
-            <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4"/>
-              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41m14.14-14.14l-1.41 1.41"/>
+            <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41m14.14-14.14l-1.41 1.41" />
             </svg>
-            <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
             </svg>
             <span class="theme-toggle-thumb"></span>
           </span>
@@ -70,20 +80,20 @@
 
         <div class="navlinks">
           <a href="{{ url_for('jobs') }}" class="navlink">Explorar serviços</a>
-          
+
           {% if me %}
-            <a href="{{ url_for('dashboard') }}" class="navlink">Meu painel</a>
-            <div class="nav-user-badge">
-              <span class="nav-user-role">{{ me.role|capitalize }}</span>
-              <span class="nav-user-name">{{ me.name.split(' ')[0] }}</span>
-            </div>
-            <form method="post" action="{{ url_for('logout') }}" class="inline-form">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="linkbtn" type="submit" title="Encerrar sessão">Sair</button>
-            </form>
+          <a href="{{ url_for('dashboard') }}" class="navlink">Meu painel</a>
+          <div class="nav-user-badge">
+            <span class="nav-user-role">{{ me.role|capitalize }}</span>
+            <span class="nav-user-name">{{ me.name.split(' ')[0] }}</span>
+          </div>
+          <form method="post" action="{{ url_for('logout') }}" class="inline-form">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="linkbtn" type="submit" title="Encerrar sessão">Sair</button>
+          </form>
           {% else %}
-            <a href="{{ url_for('login') }}" class="navlink">Entrar</a>
-            <a class="btn btn-small" href="{{ url_for('register') }}">Criar conta</a>
+          <a href="{{ url_for('login') }}" class="navlink">Entrar</a>
+          <a class="btn btn-small" href="{{ url_for('register') }}">Criar conta</a>
           {% endif %}
         </div>
       </div>
@@ -93,18 +103,18 @@
   <!-- Conteúdo Principal -->
   <main id="main-content">
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}
-        <div class="container notices-wrapper">
-          {% for kind, msg in messages %}
-            <div class="notice {{ kind }}" role="alert">
-              <span class="notice-icon" aria-hidden="true">
-                {% if kind == 'error' %}⚠️{% else %}✓{% endif %}
-              </span>
-              <span class="notice-text">{{ msg }}</span>
-            </div>
-          {% endfor %}
-        </div>
-      {% endif %}
+    {% if messages %}
+    <div class="container notices-wrapper">
+      {% for kind, msg in messages %}
+      <div class="notice {{ kind }}" role="alert">
+        <span class="notice-icon" aria-hidden="true">
+          {% if kind == 'error' %}⚠️{% else %}✓{% endif %}
+        </span>
+        <span class="notice-text">{{ msg }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
     {% endwith %}
 
     {% block content %}{% endblock %}
@@ -117,13 +127,15 @@
         <strong>Flash</strong>
         <span class="footer-bolt" aria-hidden="true">
           <svg class="footer-bolt-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M13 2.5L3.5 13.5H11.5L10 21.5L20.5 9.5H12.5L13 2.5Z" fill="url(#brand-bolt-grad-ft)" stroke="#b45309" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M12.5 4.5L5.5 13.5H11.5L10.8 17.5L18 10H12.5L13 4.5Z" fill="#ffffff" fill-opacity="0.32"/>
+            <path d="M13 2.5L3.5 13.5H11.5L10 21.5L20.5 9.5H12.5L13 2.5Z" fill="url(#brand-bolt-grad-ft)"
+              stroke="#b45309" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M12.5 4.5L5.5 13.5H11.5L10.8 17.5L18 10H12.5L13 4.5Z" fill="#ffffff" fill-opacity="0.32" />
             <defs>
-              <linearGradient id="brand-bolt-grad-ft" x1="3.5" y1="2.5" x2="20.5" y2="21.5" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#FDE047"/>
-                <stop offset="60%" stop-color="#F59E0B"/>
-                <stop offset="100%" stop-color="#D97706"/>
+              <linearGradient id="brand-bolt-grad-ft" x1="3.5" y1="2.5" x2="20.5" y2="21.5"
+                gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FDE047" />
+                <stop offset="60%" stop-color="#F59E0B" />
+                <stop offset="100%" stop-color="#D97706" />
               </linearGradient>
             </defs>
           </svg>
@@ -137,41 +149,46 @@
   <!-- Navegação Mobile Inferior (Tabs PWA Minimalista) -->
   <nav class="mobile-tabs" aria-label="Navegação rápida">
     <a href="{{ url_for('index') }}" class="tab-item">
-      <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-        <polyline points="9 22 9 12 15 12 15 22"/>
+      <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+        <polyline points="9 22 9 12 15 12 15 22" />
       </svg>
       <small>Início</small>
     </a>
     <a href="{{ url_for('jobs') }}" class="tab-item">
-      <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="11" cy="11" r="8"/>
-        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+      <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
       </svg>
       <small>Explorar</small>
     </a>
     {% if me %}
-      <a href="{{ url_for('dashboard') }}" class="tab-item">
-        <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="7" rx="1"/>
-          <rect x="14" y="3" width="7" height="7" rx="1"/>
-          <rect x="14" y="14" width="7" height="7" rx="1"/>
-          <rect x="3" y="14" width="7" height="7" rx="1"/>
-        </svg>
-        <small>Painel</small>
-      </a>
+    <a href="{{ url_for('dashboard') }}" class="tab-item">
+      <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="3" width="7" height="7" rx="1" />
+        <rect x="14" y="14" width="7" height="7" rx="1" />
+        <rect x="3" y="14" width="7" height="7" rx="1" />
+      </svg>
+      <small>Painel</small>
+    </a>
     {% else %}
-      <a href="{{ url_for('login') }}" class="tab-item">
-        <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/>
-          <circle cx="12" cy="7" r="4"/>
-        </svg>
-        <small>Entrar</small>
-      </a>
+    <a href="{{ url_for('login') }}" class="tab-item">
+      <svg class="tab-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </svg>
+      <small>Entrar</small>
+    </a>
     {% endif %}
   </nav>
 
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
   {% block extra_scripts %}{% endblock %}
 </body>
+
 </html>
