@@ -1,4 +1,5 @@
-import os, sqlite3, secrets, shutil
+import os, sqlite3, secrets, shutil, tempfile
+from datetime import datetime
 from functools import wraps
 from flask import Flask, render_template, request, redirect, url_for, session, flash, abort, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -15,7 +16,10 @@ app.config.update(
     TEMPLATES_AUTO_RELOAD=True,
     SEND_FILE_MAX_AGE_DEFAULT=0
 )
-default_db = '/tmp/flash.db' if is_vercel else os.path.join(os.path.dirname(__file__), 'flash.db')
+if is_vercel:
+    default_db = '/tmp/flash.db' if os.path.isdir('/tmp') else os.path.join(tempfile.gettempdir(), 'flash.db')
+else:
+    default_db = os.path.join(os.path.dirname(__file__), 'flash.db')
 DB = os.environ.get('FLASH_DB', default_db)
 CATEGORIES = ['Montagem de móveis','Elétrica','Encanamento','Limpeza','Pintura','Jardinagem','Informática','Reparos gerais']
 
@@ -38,9 +42,20 @@ def setup_db():
     global _db_initialized
     if _db_initialized and os.path.exists(DB):
         return
+    db_dir = os.path.dirname(DB)
+    if db_dir and not os.path.exists(db_dir):
+        try:
+            os.makedirs(db_dir, exist_ok=True)
+        except Exception:
+            pass
     if is_vercel:
         repo_db = os.path.join(os.path.dirname(__file__), 'flash.db')
-        if not os.path.exists(DB) and os.path.exists(repo_db):
+        should_copy = False
+        if not os.path.exists(DB):
+            should_copy = True
+        elif os.path.exists(repo_db) and os.path.getsize(DB) < os.path.getsize(repo_db):
+            should_copy = True
+        if should_copy and os.path.exists(repo_db):
             try:
                 shutil.copyfile(repo_db, DB)
             except Exception:
@@ -51,6 +66,95 @@ def setup_db():
 def conn():
     setup_db()
     db=sqlite3.connect(DB); db.row_factory=sqlite3.Row; db.execute('PRAGMA foreign_keys=ON'); return db
+
+def clear_user_session():
+    known = session.get('known_accounts', {})
+    csrf_token = session.get('csrf')
+    session.clear()
+    if known:
+        session['known_accounts'] = known
+    if csrf_token:
+        session['csrf'] = csrf_token
+    session.modified = True
+
+def sync_session_data():
+    """Sincroniza o usuário e dados da sessão ativa no SQLite do container serverless atual."""
+    known = session.get('known_accounts', {})
+    user_data = session.get('user_data')
+    user_pwd = session.get('user_pwd')
+    
+    accounts = list(known.values())
+    if user_data and user_data.get('email') and user_data.get('email') not in known:
+        rec = dict(user_data)
+        if user_pwd:
+            rec['password'] = user_pwd
+        accounts.append(rec)
+        
+    if accounts:
+        with conn() as db:
+            for acc in accounts:
+                acc_id = acc.get('id')
+                email = acc.get('email')
+                name = acc.get('name', 'Usuário')
+                role = acc.get('role', 'cliente')
+                city = acc.get('city', '')
+                pwd = acc.get('password', '')
+                if not email:
+                    continue
+                if not pwd:
+                    pwd = generate_password_hash('flash12345')
+                    acc['password'] = pwd
+                
+                existing = db.execute('SELECT id FROM users WHERE id=?', (acc_id,)).fetchone() if acc_id else None
+                if not existing:
+                    db.execute('DELETE FROM users WHERE email=? AND id!=?', (email, acc_id or 0))
+                    if acc_id:
+                        db.execute('INSERT OR REPLACE INTO users(id, name, email, password, role, city) VALUES (?, ?, ?, ?, ?, ?)',
+                                   (acc_id, name, email, pwd, role, city))
+                    else:
+                        cur = db.execute('INSERT INTO users(name, email, password, role, city) VALUES (?, ?, ?, ?, ?)',
+                                         (name, email, pwd, role, city))
+                        acc['id'] = cur.lastrowid
+                        if user_data and user_data.get('email') == email:
+                            user_data['id'] = cur.lastrowid
+                            session['uid'] = cur.lastrowid
+                            session['user_data'] = user_data
+
+    # Sincroniza pedidos criados nesta sessão
+    my_jobs = session.get('my_jobs', [])
+    if my_jobs:
+        with conn() as db:
+            for j in my_jobs:
+                if not j.get('id') or not j.get('client_id'):
+                    continue
+                db.execute(
+                    'INSERT OR IGNORE INTO jobs(id, client_id, title, category, description, city, budget, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (j['id'], j['client_id'], j['title'], j['category'], j['description'], j['city'], j['budget'], j.get('status', 'aberto'), j.get('created_at', '2026-01-01 12:00:00'))
+                )
+
+    # Sincroniza serviços oferecidos criados nesta sessão
+    my_services = session.get('my_services', [])
+    if my_services:
+        with conn() as db:
+            for s in my_services:
+                if not s.get('id') or not s.get('professional_id'):
+                    continue
+                db.execute(
+                    'INSERT OR IGNORE INTO services_offered(id, professional_id, title, category, area_of_expertise, description, city, region, pricing_details, base_price, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (s['id'], s['professional_id'], s['title'], s['category'], s.get('area_of_expertise', ''), s.get('description', ''), s.get('city', ''), s.get('region', ''), s.get('pricing_details', ''), s.get('base_price', 0), s.get('active', 1), s.get('created_at', '2026-01-01 12:00:00'))
+                )
+
+    # Sincroniza propostas criadas nesta sessão
+    my_proposals = session.get('my_proposals', [])
+    if my_proposals:
+        with conn() as db:
+            for p in my_proposals:
+                if not p.get('job_id') or not p.get('professional_id'):
+                    continue
+                db.execute(
+                    'INSERT OR IGNORE INTO proposals(job_id, professional_id, amount, message) VALUES (?, ?, ?, ?)',
+                    (p['job_id'], p['professional_id'], p['amount'], p['message'])
+                )
 
 @app.after_request
 def security_headers(response):
@@ -78,6 +182,7 @@ def offline():
 def csrf_guard():
     if 'csrf' not in session:
         session['csrf'] = secrets.token_urlsafe(24)
+    sync_session_data()
     if request.method == 'POST':
         sent_csrf = request.form.get('csrf', '')
         session_csrf = session.get('csrf', '')
@@ -95,8 +200,22 @@ def handle_bad_request(e):
 def globals_for_templates(): return dict(me=current_user(), categories=CATEGORIES, csrf=session.get('csrf'))
 
 def current_user():
-    if not session.get('uid'): return None
-    with conn() as db: return db.execute('SELECT id,name,email,role,city FROM users WHERE id=?',(session['uid'],)).fetchone()
+    uid = session.get('uid')
+    if not uid:
+        return None
+    with conn() as db:
+        user = db.execute('SELECT id,name,email,role,city FROM users WHERE id=?', (uid,)).fetchone()
+        if user:
+            return user
+    u = session.get('user_data')
+    if u and u.get('id') == uid:
+        sync_session_data()
+        with conn() as db:
+            user = db.execute('SELECT id,name,email,role,city FROM users WHERE id=?', (uid,)).fetchone()
+            if user:
+                return user
+        return u
+    return None
 
 def login_required(role=None):
     def decorator(fn):
@@ -118,29 +237,78 @@ def index():
 @app.route('/cadastro',methods=['GET','POST'])
 def register():
     if request.method=='POST':
-        name=request.form.get('name','').strip()[:90]; email=request.form.get('email','').strip().lower()[:150]; password=request.form.get('password',''); role=request.form.get('role'); city=request.form.get('city','').strip()[:100]
+        name=request.form.get('name','').strip()[:90]
+        email=request.form.get('email','').strip().lower()[:150]
+        password=request.form.get('password','')
+        role=request.form.get('role')
+        city=request.form.get('city','').strip()[:100]
         if not all([name,email,city]) or '@' not in email or len(password)<8 or role not in ('cliente','profissional'):
             flash('Preencha os campos corretamente. A senha deve ter 8 caracteres ou mais.','error')
         else:
+            pwd_hash = generate_password_hash(password)
             try:
                 with conn() as db:
-                    cur=db.execute('INSERT INTO users(name,email,password,role,city) VALUES(?,?,?,?,?)',(name,email,generate_password_hash(password),role,city)); session.clear(); session['uid']=cur.lastrowid
+                    existing = db.execute('SELECT id FROM users WHERE email=?', (email,)).fetchone()
+                    if existing:
+                        flash('Este e-mail já está cadastrado.','error')
+                        return render_template('auth.html',mode='cadastro')
+                    cur=db.execute('INSERT INTO users(name,email,password,role,city) VALUES(?,?,?,?,?)',(name,email,pwd_hash,role,city))
+                    user_id = cur.lastrowid
+                
+                clear_user_session()
+                session['uid'] = user_id
+                session['user_data'] = {'id': user_id, 'name': name, 'email': email, 'role': role, 'city': city}
+                session['user_pwd'] = pwd_hash
+                
+                known = session.get('known_accounts', {})
+                known[email] = {'id': user_id, 'name': name, 'email': email, 'role': role, 'city': city, 'password': pwd_hash}
+                session['known_accounts'] = known
+                session.modified = True
+                
+                flash(f'Conta criada com sucesso! Bem-vindo(a), {name}!', 'success')
                 return redirect(url_for('dashboard'))
-            except sqlite3.IntegrityError: flash('Este e-mail já está cadastrado.','error')
+            except sqlite3.IntegrityError:
+                flash('Este e-mail já está cadastrado.','error')
     return render_template('auth.html',mode='cadastro')
 
 @app.route('/entrar',methods=['GET','POST'])
 def login():
     if request.method=='POST':
-        with conn() as db: user=db.execute('SELECT * FROM users WHERE email=?',(request.form.get('email','').strip().lower(),)).fetchone()
-        if user and check_password_hash(user['password'],request.form.get('password','')):
-            session.clear(); session['uid']=user['id']; return redirect(url_for('dashboard'))
+        email = request.form.get('email','').strip().lower()
+        password = request.form.get('password','')
+        
+        with conn() as db:
+            user = db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
+            
+        if not user:
+            known = session.get('known_accounts', {})
+            acc = known.get(email)
+            if acc:
+                sync_session_data()
+                with conn() as db:
+                    user = db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
+
+        if user and check_password_hash(user['password'], password):
+            clear_user_session()
+            session['uid'] = user['id']
+            session['user_data'] = {'id': user['id'], 'name': user['name'], 'email': user['email'], 'role': user['role'], 'city': user['city']}
+            session['user_pwd'] = user['password']
+            
+            known = session.get('known_accounts', {})
+            known[email] = {'id': user['id'], 'name': user['name'], 'email': user['email'], 'role': user['role'], 'city': user['city'], 'password': user['password']}
+            session['known_accounts'] = known
+            session.modified = True
+            
+            return redirect(url_for('dashboard'))
         flash('Credenciais inválidas.','error')
     return render_template('auth.html',mode='entrar')
 
 @app.post('/sair')
 @login_required()
-def logout(): session.clear(); return redirect(url_for('index'))
+def logout():
+    clear_user_session()
+    flash('Você saiu da sua conta com sucesso.', 'info')
+    return redirect(url_for('index'))
 
 @app.route('/painel')
 @login_required()
@@ -178,10 +346,29 @@ def new_service_offered():
             flash('Preencha os campos obrigatórios. Detalhe sua área de atuação, região e tabela de valores.', 'error')
         else:
             with conn() as db:
-                db.execute(
+                cur = db.execute(
                     'INSERT INTO services_offered(professional_id, title, category, area_of_expertise, description, city, region, pricing_details, base_price) VALUES (?,?,?,?,?,?,?,?,?)',
                     (me['id'], title, category, area_of_expertise, description, city, region, pricing_details, base_price)
                 )
+                svc_id = cur.lastrowid
+                
+            my_services = session.get('my_services', [])
+            my_services.insert(0, {
+                'id': svc_id,
+                'professional_id': me['id'],
+                'title': title,
+                'category': category,
+                'area_of_expertise': area_of_expertise,
+                'description': description,
+                'city': city,
+                'region': region,
+                'pricing_details': pricing_details,
+                'base_price': base_price,
+                'active': 1
+            })
+            session['my_services'] = my_services[:10]
+            session.modified = True
+
             flash('Serviço profissional publicado com sucesso! Agora os clientes podem encontrar seu perfil nas buscas.', 'success')
             return redirect(url_for('dashboard'))
     return render_template('new_service_offered.html')
@@ -194,6 +381,9 @@ def delete_service_offered(service_id):
         res = db.execute('DELETE FROM services_offered WHERE id=? AND professional_id=?', (service_id, me['id']))
         if res.rowcount == 0:
             abort(404)
+    my_services = session.get('my_services', [])
+    session['my_services'] = [s for s in my_services if s.get('id') != service_id]
+    session.modified = True
     flash('Serviço oferecido excluído com sucesso.', 'success')
     return redirect(url_for('dashboard'))
 
@@ -222,12 +412,35 @@ def service_detail(service_id):
 @login_required('cliente')
 def new_job():
     if request.method=='POST':
-        title=request.form.get('title','').strip()[:110]; cat=request.form.get('category'); description=request.form.get('description','').strip()[:2000]; city=request.form.get('city','').strip()[:100]
+        title=request.form.get('title','').strip()[:110]
+        cat=request.form.get('category')
+        description=request.form.get('description','').strip()[:2000]
+        city=request.form.get('city','').strip()[:100]
         try: budget=float(request.form.get('budget','0'))
         except ValueError: budget=0
         if title and cat in CATEGORIES and len(description)>=15 and city and 0<budget<=1000000:
-            with conn() as db: db.execute('INSERT INTO jobs(client_id,title,category,description,city,budget) VALUES(?,?,?,?,?,?)',(current_user()['id'],title,cat,description,city,budget))
-            flash('Pedido publicado!','success'); return redirect(url_for('dashboard'))
+            me = current_user()
+            with conn() as db:
+                cur = db.execute('INSERT INTO jobs(client_id,title,category,description,city,budget) VALUES(?,?,?,?,?,?)',
+                                 (me['id'],title,cat,description,city,budget))
+                job_id = cur.lastrowid
+            
+            my_jobs = session.get('my_jobs', [])
+            my_jobs.insert(0, {
+                'id': job_id,
+                'client_id': me['id'],
+                'title': title,
+                'category': cat,
+                'description': description,
+                'city': city,
+                'budget': budget,
+                'status': 'aberto'
+            })
+            session['my_jobs'] = my_jobs[:10]
+            session.modified = True
+
+            flash('Pedido publicado!','success')
+            return redirect(url_for('dashboard'))
         flash('Revise os dados. A descrição precisa ter ao menos 15 caracteres.','error')
     return render_template('new_job.html')
 
@@ -293,7 +506,13 @@ def propose(job_id):
         job=db.execute('SELECT * FROM jobs WHERE id=?',(job_id,)).fetchone()
         if not job: abort(404)
         if job['status']!='aberto' or not (0<amount<=1000000) or len(message)<10: abort(400)
-        try: db.execute('INSERT INTO proposals(job_id,professional_id,amount,message) VALUES(?,?,?,?)',(job_id,current_user()['id'],amount,message)); flash('Proposta enviada!','success')
+        try:
+            db.execute('INSERT INTO proposals(job_id,professional_id,amount,message) VALUES(?,?,?,?)',(job_id,current_user()['id'],amount,message))
+            my_proposals = session.get('my_proposals', [])
+            my_proposals.insert(0, {'job_id': job_id, 'professional_id': current_user()['id'], 'amount': amount, 'message': message})
+            session['my_proposals'] = my_proposals[:10]
+            session.modified = True
+            flash('Proposta enviada!','success')
         except sqlite3.IntegrityError: flash('Você já enviou uma proposta para este pedido.','error')
     return redirect(url_for('job_detail',job_id=job_id))
 
@@ -389,6 +608,6 @@ def dispute(job_id):
         else: flash('Contestação registrada para análise. Nenhum pagamento foi movimentado.','success')
     return redirect(url_for('job_detail',job_id=job_id))
 
-init_db()
+setup_db()
 if __name__=='__main__':
     app.run(debug=True)
