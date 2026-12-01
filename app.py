@@ -67,14 +67,12 @@ def conn():
     setup_db()
     db=sqlite3.connect(DB); db.row_factory=sqlite3.Row; db.execute('PRAGMA foreign_keys=ON'); return db
 
+def _next_id():
+    return secrets.randbelow(899999) + 1000 if is_vercel else None
+
 def clear_user_session():
-    known = session.get('known_accounts', {})
-    csrf_token = session.get('csrf')
-    session.clear()
-    if known:
-        session['known_accounts'] = known
-    if csrf_token:
-        session['csrf'] = csrf_token
+    for key in ('uid', 'user_data', 'user_pwd'):
+        session.pop(key, None)
     session.modified = True
 
 def sync_session_data():
@@ -105,11 +103,16 @@ def sync_session_data():
                     pwd = generate_password_hash('flash12345')
                     acc['password'] = pwd
                 
-                existing = db.execute('SELECT id FROM users WHERE id=?', (acc_id,)).fetchone() if acc_id else None
-                if not existing:
+                existing = db.execute('SELECT id, email FROM users WHERE id=?', (acc_id,)).fetchone() if acc_id else None
+                if existing:
+                    if existing['email'] != email:
+                        db.execute('DELETE FROM users WHERE email=? AND id!=?', (email, acc_id))
+                        db.execute('UPDATE users SET name=?, email=?, password=?, role=?, city=? WHERE id=?',
+                                   (name, email, pwd, role, city, acc_id))
+                else:
                     db.execute('DELETE FROM users WHERE email=? AND id!=?', (email, acc_id or 0))
                     if acc_id:
-                        db.execute('INSERT OR REPLACE INTO users(id, name, email, password, role, city) VALUES (?, ?, ?, ?, ?, ?)',
+                        db.execute('INSERT INTO users(id, name, email, password, role, city) VALUES (?, ?, ?, ?, ?, ?)',
                                    (acc_id, name, email, pwd, role, city))
                     else:
                         cur = db.execute('INSERT INTO users(name, email, password, role, city) VALUES (?, ?, ?, ?, ?)',
@@ -127,6 +130,9 @@ def sync_session_data():
             for j in my_jobs:
                 if not j.get('id') or not j.get('client_id'):
                     continue
+                has_client = db.execute('SELECT 1 FROM users WHERE id=?', (j['client_id'],)).fetchone()
+                if not has_client:
+                    continue
                 db.execute(
                     'INSERT OR IGNORE INTO jobs(id, client_id, title, category, description, city, budget, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     (j['id'], j['client_id'], j['title'], j['category'], j['description'], j['city'], j['budget'], j.get('status', 'aberto'), j.get('created_at', '2026-01-01 12:00:00'))
@@ -139,6 +145,9 @@ def sync_session_data():
             for s in my_services:
                 if not s.get('id') or not s.get('professional_id'):
                     continue
+                has_pro = db.execute('SELECT 1 FROM users WHERE id=?', (s['professional_id'],)).fetchone()
+                if not has_pro:
+                    continue
                 db.execute(
                     'INSERT OR IGNORE INTO services_offered(id, professional_id, title, category, area_of_expertise, description, city, region, pricing_details, base_price, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     (s['id'], s['professional_id'], s['title'], s['category'], s.get('area_of_expertise', ''), s.get('description', ''), s.get('city', ''), s.get('region', ''), s.get('pricing_details', ''), s.get('base_price', 0), s.get('active', 1), s.get('created_at', '2026-01-01 12:00:00'))
@@ -150,6 +159,10 @@ def sync_session_data():
         with conn() as db:
             for p in my_proposals:
                 if not p.get('job_id') or not p.get('professional_id'):
+                    continue
+                has_pro = db.execute('SELECT 1 FROM users WHERE id=?', (p['professional_id'],)).fetchone()
+                has_job = db.execute('SELECT 1 FROM jobs WHERE id=?', (p['job_id'],)).fetchone()
+                if not has_pro or not has_job:
                     continue
                 db.execute(
                     'INSERT OR IGNORE INTO proposals(job_id, professional_id, amount, message) VALUES (?, ?, ?, ?)',
@@ -195,6 +208,10 @@ def csrf_guard():
 def handle_bad_request(e):
     flash('A requisição não pôde ser processada. Por favor, tente novamente.', 'error')
     return redirect(request.referrer or url_for('index'))
+
+@app.errorhandler(404)
+def handle_not_found(e):
+    return render_template('404.html'), 404
 
 @app.context_processor
 def globals_for_templates(): return dict(me=current_user(), categories=CATEGORIES, csrf=session.get('csrf'))
@@ -252,8 +269,13 @@ def register():
                     if existing:
                         flash('Este e-mail já está cadastrado.','error')
                         return render_template('auth.html',mode='cadastro')
-                    cur=db.execute('INSERT INTO users(name,email,password,role,city) VALUES(?,?,?,?,?)',(name,email,pwd_hash,role,city))
-                    user_id = cur.lastrowid
+                    new_id = _next_id()
+                    if new_id:
+                        cur=db.execute('INSERT INTO users(id,name,email,password,role,city) VALUES(?,?,?,?,?,?)',(new_id,name,email,pwd_hash,role,city))
+                        user_id = new_id
+                    else:
+                        cur=db.execute('INSERT INTO users(name,email,password,role,city) VALUES(?,?,?,?,?)',(name,email,pwd_hash,role,city))
+                        user_id = cur.lastrowid
                 
                 clear_user_session()
                 session['uid'] = user_id
@@ -346,11 +368,18 @@ def new_service_offered():
             flash('Preencha os campos obrigatórios. Detalhe sua área de atuação, região e tabela de valores.', 'error')
         else:
             with conn() as db:
-                cur = db.execute(
-                    'INSERT INTO services_offered(professional_id, title, category, area_of_expertise, description, city, region, pricing_details, base_price) VALUES (?,?,?,?,?,?,?,?,?)',
-                    (me['id'], title, category, area_of_expertise, description, city, region, pricing_details, base_price)
-                )
-                svc_id = cur.lastrowid
+                svc_id = _next_id()
+                if svc_id:
+                    db.execute(
+                        'INSERT INTO services_offered(id, professional_id, title, category, area_of_expertise, description, city, region, pricing_details, base_price) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                        (svc_id, me['id'], title, category, area_of_expertise, description, city, region, pricing_details, base_price)
+                    )
+                else:
+                    cur = db.execute(
+                        'INSERT INTO services_offered(professional_id, title, category, area_of_expertise, description, city, region, pricing_details, base_price) VALUES (?,?,?,?,?,?,?,?,?)',
+                        (me['id'], title, category, area_of_expertise, description, city, region, pricing_details, base_price)
+                    )
+                    svc_id = cur.lastrowid
                 
             my_services = session.get('my_services', [])
             my_services.insert(0, {
@@ -359,14 +388,14 @@ def new_service_offered():
                 'title': title,
                 'category': category,
                 'area_of_expertise': area_of_expertise,
-                'description': description,
+                'description': description[:600],
                 'city': city,
                 'region': region,
-                'pricing_details': pricing_details,
+                'pricing_details': pricing_details[:600],
                 'base_price': base_price,
                 'active': 1
             })
-            session['my_services'] = my_services[:10]
+            session['my_services'] = my_services[:6]
             session.modified = True
 
             flash('Serviço profissional publicado com sucesso! Agora os clientes podem encontrar seu perfil nas buscas.', 'success')
@@ -421,9 +450,14 @@ def new_job():
         if title and cat in CATEGORIES and len(description)>=15 and city and 0<budget<=1000000:
             me = current_user()
             with conn() as db:
-                cur = db.execute('INSERT INTO jobs(client_id,title,category,description,city,budget) VALUES(?,?,?,?,?,?)',
-                                 (me['id'],title,cat,description,city,budget))
-                job_id = cur.lastrowid
+                job_id = _next_id()
+                if job_id:
+                    db.execute('INSERT INTO jobs(id,client_id,title,category,description,city,budget) VALUES(?,?,?,?,?,?,?)',
+                               (job_id,me['id'],title,cat,description,city,budget))
+                else:
+                    cur = db.execute('INSERT INTO jobs(client_id,title,category,description,city,budget) VALUES(?,?,?,?,?,?)',
+                                     (me['id'],title,cat,description,city,budget))
+                    job_id = cur.lastrowid
             
             my_jobs = session.get('my_jobs', [])
             my_jobs.insert(0, {
@@ -431,12 +465,12 @@ def new_job():
                 'client_id': me['id'],
                 'title': title,
                 'category': cat,
-                'description': description,
+                'description': description[:600],
                 'city': city,
                 'budget': budget,
                 'status': 'aberto'
             })
-            session['my_jobs'] = my_jobs[:10]
+            session['my_jobs'] = my_jobs[:6]
             session.modified = True
 
             flash('Pedido publicado!','success')
@@ -523,6 +557,10 @@ def hire(job_id,proposal_id):
         proposal=db.execute('SELECT p.id FROM proposals p JOIN jobs j ON j.id=p.job_id WHERE p.id=? AND p.job_id=? AND j.client_id=? AND j.status="aberto"',(proposal_id,job_id,current_user()['id'])).fetchone()
         if not proposal: abort(403)
         db.execute('UPDATE jobs SET hired_proposal_id=?,status="contratado" WHERE id=?',(proposal_id,job_id))
+    for j in session.get('my_jobs', []):
+        if j.get('id') == job_id:
+            j['status'] = 'contratado'
+            session.modified = True
     flash('Profissional contratado! O pagamento protegido é apenas demonstrativo nesta versão.','success'); return redirect(url_for('job_detail',job_id=job_id))
 
 @app.post('/servico/<int:job_id>/concluir')
@@ -531,6 +569,10 @@ def complete(job_id):
     with conn() as db:
         result=db.execute('UPDATE jobs SET status="concluido" WHERE id=? AND client_id=? AND status="contratado" AND EXISTS (SELECT 1 FROM progress WHERE progress.job_id=jobs.id AND professional_done=1) AND NOT EXISTS (SELECT 1 FROM disputes WHERE disputes.job_id=jobs.id AND status="aberta")',(job_id,current_user()['id']))
         if result.rowcount!=1: abort(403)
+    for j in session.get('my_jobs', []):
+        if j.get('id') == job_id:
+            j['status'] = 'concluido'
+            session.modified = True
     flash('Serviço marcado como concluído. Nenhuma transferência financeira foi realizada.','success'); return redirect(url_for('job_detail',job_id=job_id))
 
 @app.post('/servico/<int:job_id>/avaliar')

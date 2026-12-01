@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+
+{% block title %}Página ou serviço não encontrado — Flash{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="container narrow panel offline-panel text-center">
+    <div class="offline-icon" aria-hidden="true">🔍</div>
+    <span class="eyebrow">ERRO 404</span>
+    <h1>Conteúdo não encontrado</h1>
+    <p class="muted">
+      O serviço, pedido ou página que você tentou acessar não foi encontrado ou expirou nesta sessão do servidor.
+    </p>
+    <div class="offline-actions space-top" style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+      <a class="btn" href="{{ url_for('jobs') }}">Explorar serviços</a>
+      {% if me %}
+        <a class="btn btn-outline" href="{{ url_for('dashboard') }}">Ir para meu painel</a>
+      {% else %}
+        <a class="btn btn-outline" href="{{ url_for('index') }}">Voltar ao início</a>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
